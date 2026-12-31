@@ -194,39 +194,82 @@
     (clip ? ui.upload : ui.record).focus({ preventScroll: true });
   }
  
-  async function upload() {
-    if (busy || !clip) return;
-    const problem = A.checkWav(clip.wav);
-    if (problem) return say(problem + " Please record again.", "bad");
-    busy = true;
-    render();
-    ui.player.pause();
-    ui.upload.textContent = "Uploading…";
-    const payload = { action: "upload", id: clip.id, category: clip.category, speaker: speaker(), wav: A.toBase64(clip.wav) };
-    try {
-      let reply;
+  // ---- uploads run in the background, one at a time, while recording goes on ----
+  const QUEUE_LIMIT = 20;
+  const queue = []; // { payload } in the order they were recorded
+  let sending = false;
+  let stuck = ""; // why uploading stopped, or ""
+  let latest = "";
+  const uploads = document.createElement("span");
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.id = "retry";
+  retry.className = "secondary";
+  retry.style.marginTop = ".5rem";
+  retry.textContent = "Try uploading again";
+  ui.tally.setAttribute("role", "status");
+  ui.tally.append(uploads, retry);
+  const clips = (n) => n + (n === 1 ? " clip" : " clips");
+ 
+  function showUploads(problem) {
+    const waiting = queue.length;
+    let text = "";
+    if (stuck) text = clips(waiting) + " not uploaded yet. " + stuck + " Keep this page open and try again.";
+    else if (waiting) text = "Uploading " + clips(waiting) + " in the background. Keep this page open.";
+    else if (latest) text = "All uploaded. Last one saved as " + latest + ".";
+    if (problem) text = problem + " " + text;
+    if (sent) text += " You have sent " + clips(sent) + " on this visit.";
+    uploads.textContent = text.trim();
+    ui.tally.dataset.state = stuck || problem ? "bad" : waiting ? "busy" : "good";
+    uploads.style.color = { bad: "var(--bad)", busy: "", good: "var(--good)" }[ui.tally.dataset.state];
+    ui.tally.hidden = !text;
+    retry.hidden = !stuck;
+  }
+ 
+  async function sendQueue() {
+    if (sending) return;
+    sending = true;
+    stuck = "";
+    let problem = "";
+    while (queue.length && !stuck) {
+      showUploads(problem);
+      const payload = queue[0];
       // Retries are safe: the storage remembers the id and never saves a clip twice.
-      for (let attempt = 1; !reply; attempt++) {
-        say(attempt === 1 ? "Uploading your recording…" : "Still trying to upload (attempt " + attempt + " of 3)…");
-        try { reply = await window.SaraApi.call(payload); } catch (e) {
-          if (attempt === 3 || !["network", "busy", "server"].includes(e.code)) throw e;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const reply = await window.SaraApi.call(payload);
+          queue.shift();
+          latest = reply.name;
+          if (payload.speaker === speaker()) sent++;
+          break;
+        } catch (e) {
+          if (e.code === "invalid" || e.code === "full") { // trying again cannot help
+            queue.shift();
+            problem = "One clip was refused. " + e.message;
+            break;
+          }
+          if (attempt === 3 || !["network", "busy", "server"].includes(e.code)) { stuck = e.message; break; }
           await wait(attempt * 2000);
         }
       }
-      sent++;
-      turn[clip.category]++;
-      clearClip();
-      showGuide();
-      say("Uploaded and saved as " + reply.name + ". Thank you! Record another?", "good");
-      ui.tally.hidden = false;
-      ui.tally.textContent = "You have sent " + sent + (sent === 1 ? " clip" : " clips") + " on this visit.";
-    } catch (e) {
-      say("Not uploaded. " + e.message + (e.code === "setup" || e.code === "invalid" ? "" : " Your recording is still here, so you can try again."), "bad");
     }
-    ui.upload.textContent = "Upload";
-    busy = false;
+    sending = false;
+    showUploads(problem);
+  }
+ 
+  function upload() {
+    if (busy || !clip) return;
+    const problem = A.checkWav(clip.wav);
+    if (problem) return say(problem + " Please record again.", "bad");
+    if (queue.length >= QUEUE_LIMIT) return say("Too many clips are waiting to upload. Please wait a moment, then tap Upload again.", "bad");
+    queue.push({ action: "upload", id: clip.id, category: clip.category, speaker: speaker(), wav: A.toBase64(clip.wav) });
+    turn[clip.category]++;
+    clearClip();
+    showGuide();
     render();
-    (clip ? ui.upload : ui.record).focus({ preventScroll: true });
+    say("Thank you! You can record the next one now.");
+    ui.record.focus({ preventScroll: true });
+    sendQueue();
   }
  
   ui.record.addEventListener("click", record);
@@ -250,11 +293,14 @@
     speaker(true);
     clearClip();
     sent = 0;
-    ui.tally.hidden = true;
+    latest = "";
+    showUploads();
     render();
     say("Ready for the next person. Tap Record to begin.");
   });
-  window.addEventListener("beforeunload", (e) => { if (busy && clip) e.preventDefault(); });
+  window.addEventListener("beforeunload", (e) => { if (queue.length) e.preventDefault(); });
+  window.addEventListener("online", () => { if (stuck) sendQueue(); });
+  retry.addEventListener("click", sendQueue);
   window.addEventListener("resize", draw);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
  
