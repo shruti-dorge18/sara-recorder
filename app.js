@@ -22,9 +22,8 @@
       now: "Recording. Stay silent.",
     },
     unknown: {
-      prompts: ["Say “Zara”", "Say “Turn on the light”", "Say “Tara”", "Say your favourite food", "Say “Sorry”", "Say a day of the week",
-        "Say “Salad”", "Say “Lara”", "Say “Kal milte hain”", "Say “Hey, listen”", "Count “one, two, three”", "Say “Samay”"],
-      help: "Any words work, in any language, except “Sara”, “Saara” or “Sarah”.",
+      prompts: ["Say any sentence/word in any language without “Sara”"],
+      help: "Do not say “Sara”, “Saara” or “Sarah”.",
       now: "Recording. Speak now.",
     },
   };
