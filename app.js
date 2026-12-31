@@ -12,7 +12,7 @@
     keyword: {
       prompts: ["Say “Sara” in your normal voice", "Say “Sara” softly", "Say “Sara” a little louder", "Say “Sara” from across the room",
         "Say “Sara” quickly", "Say “Saara”, with a long first a", "Say “Sara” as if calling someone"],
-      help: "Say it once, right after the countdown. Nothing else should be said.",
+      help: "Say it once, as soon as you see “Start”. Nothing else should be said.",
       now: "Recording. Say “Sara” now.",
     },
     noise: {
@@ -154,18 +154,14 @@
       const take = await A.record({
         signal,
         level,
-        ready: async () => {
-          ui.record.textContent = "Get ready";
-          say("Get ready…");
+        ready: () => wait(300), // lets the sound of the tap fade
+        start: () => {
+          ui.record.textContent = "Recording…";
+          say(GUIDE[kind].now);
+          ui.count.textContent = "Start";
           ui.count.hidden = false;
-          for (const n of [3, 2, 1]) {
-            if (signal.aborted) return;
-            ui.count.textContent = n;
-            await wait(600);
-          }
-          if (!signal.aborted) ui.count.hidden = true;
+          setTimeout(() => { ui.count.hidden = true; }, 800);
         },
-        start: () => { ui.record.textContent = "Recording…"; say(GUIDE[kind].now); },
       });
       const problem = A.checkWav(take.wav);
       const [message, tone, keep] = judge(take.stats, kind);
